@@ -1,0 +1,19 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environments
+venv/
+env/
+ENV/
+.env
+
+# Database
+keytype.db
+
+# Flask / Python
+instance/
+.pytest_cache/
+.coverage
+htmlcov/

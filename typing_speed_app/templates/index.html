@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KeyType - Premium Typing Speed Test</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+
+<body class="light-mode">
+
+    <div class="background-effects">
+        <div class="glow glow-1"></div>
+        <div class="glow glow-2"></div>
+    </div>
+
+    <div class="container">
+        <header>
+            <div class="logo">
+                <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i>
+                <h1>Key<span>Type</span></h1>
+            </div>
+            <button id="theme-toggle" onclick="toggleTheme()" class="icon-btn" title="Toggle Dark Mode">
+                <i class="fa-solid fa-moon"></i>
+            </button>
+        </header>
+
+        <div class="main-card glass">
+            <div class="test-controls">
+                <div class="timer-modes">
+                    <button class="mode-btn active" onclick="setTimer(15, this)">15s</button>
+                    <button class="mode-btn" onclick="setTimer(30, this)">30s</button>
+                    <button class="mode-btn" onclick="setTimer(60, this)">60s</button>
+                    <button class="mode-btn" onclick="setTimer(0, this)">Infinite</button>
+                </div>
+                <div class="status-indicators">
+                    <div class="timer-display" id="timer-display">
+                        <i class="fa-solid fa-clock"></i> <span id="time-left">0/15</span>s
+                    </div>
+                </div>
+            </div>
+
+            <div class="typing-box">
+                <p id="original" class="unselectable">{{ text }}</p>
+                <textarea id="typed" rows="4" placeholder="Start typing here..." oninput="handleTyping()"></textarea>
+            </div>
+
+            <div class="action-buttons">
+                <button onclick="fetchNewText()" class="secondary-btn"><i class="fa-solid fa-rotate-right"></i> New
+                    Text</button>
+                <button onclick="submitTest()" class="primary-btn" id="submit-btn"><i class="fa-solid fa-check"></i>
+                    Submit Early</button>
+            </div>
+
+            <!-- Current Result Display -->
+            <div id="result-container" class="result-box hidden">
+                <div class="stat-card">
+                    <h3>Speed</h3>
+                    <div class="stat-value"><span id="res-speed">0</span> WPM</div>
+                </div>
+                <div class="stat-card">
+                    <h3>Errors</h3>
+                    <div class="stat-value error-color"><span id="res-errors">0</span></div>
+                </div>
+                <div class="stat-card">
+                    <h3>Accuracy</h3>
+                    <div class="stat-value success-color"><span id="res-accuracy">0</span>%</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="dashboard grid">
+            <div class="dashboard-card glass">
+                <h2><i class="fa-solid fa-chart-line"></i> Typing History</h2>
+                <div style="position: relative; height: 250px; width: 100%;">
+                    <canvas id="speedChart"></canvas>
+                </div>
+            </div>
+
+            <div class="dashboard-card glass">
+                <h2><i class="fa-solid fa-trophy" style="color: gold;"></i> Leaderboard</h2>
+                <div class="table-responsive">
+                    <table id="leaderboard-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Speed (WPM)</th>
+                                <th>Errors</th>
+                                <th>Accuracy</th>
+                                <th>Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Filled dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JS script -->
+    <script>
+        let startTime = null;
+        let testActive = false;
+        let timerDuration = 15; // 0 means infinite
+        let timerInterval;
+
+        const typedEl = document.getElementById("typed");
+        const originalEl = document.getElementById("original");
+        const timeLeftEl = document.getElementById("time-left");
+
+        // Theme Toggle
+        function toggleTheme() {
+            const body = document.body;
+            const icon = document.querySelector('#theme-toggle i');
+            if (body.classList.contains('light-mode')) {
+                body.classList.replace('light-mode', 'dark-mode');
+                icon.classList.replace('fa-moon', 'fa-sun');
+                localStorage.setItem('theme', 'dark-mode');
+            } else {
+                body.classList.replace('dark-mode', 'light-mode');
+                icon.classList.replace('fa-sun', 'fa-moon');
+                localStorage.setItem('theme', 'light-mode');
+            }
+        }
+
+        // Initialize Theme from Storage
+        if (localStorage.getItem('theme') === 'dark-mode') {
+            document.body.classList.replace('light-mode', 'dark-mode');
+            document.querySelector('#theme-toggle i').classList.replace('fa-moon', 'fa-sun');
+        }
+
+        function setTimer(seconds, btnElement) {
+            timerDuration = seconds;
+            resetTest();
+            // Update Active class
+            document.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('active'));
+            if (btnElement) btnElement.classList.add('active');
+
+            if (timerDuration > 0) {
+                timeLeftEl.innerText = `0/${timerDuration}`;
+            } else {
+                timeLeftEl.innerText = "∞";
+            }
+        }
+
+        function fetchNewText() {
+            fetch('/api/new-text')
+                .then(res => res.json())
+                .then(data => {
+                    originalEl.innerText = data.text;
+                    resetTest();
+                })
+        }
+
+        function resetTest() {
+            typedEl.value = "";
+            typedEl.disabled = false;
+            startTime = null;
+            testActive = false;
+            clearInterval(timerInterval);
+            document.getElementById('result-container').classList.add('hidden');
+            if (timerDuration > 0) timeLeftEl.innerText = `0/${timerDuration}`;
+            else timeLeftEl.innerText = "∞";
+        }
+
+        function handleTyping() {
+            if (!testActive && typedEl.value.length > 0) {
+                // First keypress
+                testActive = true;
+                startTime = Date.now() / 1000;
+
+                if (timerDuration > 0) {
+                    let elapsed = 0;
+                    timeLeftEl.innerText = `${elapsed}/${timerDuration}`;
+                    timerInterval = setInterval(() => {
+                        elapsed++;
+                        if (elapsed >= timerDuration) {
+                            clearInterval(timerInterval);
+                            timeLeftEl.innerText = `${timerDuration}/${timerDuration}`;
+                            submitTest(); // Auto submit
+                        } else {
+                            timeLeftEl.innerText = `${elapsed}/${timerDuration}`;
+                        }
+                    }, 1000);
+                }
+            }
+
+            // Realtime highlighting (simplistic approach: check if current starts with original)
+            const typedText = typedEl.value;
+            const origText = originalEl.innerText;
+            if (origText.startsWith(typedText)) {
+                typedEl.style.color = "var(--text)";
+            } else {
+                typedEl.style.color = "var(--error)";
+            }
+
+            // Finish automatically if fully typed and infinite mode or completed sentence
+            if (typedText === origText) {
+                submitTest();
+            }
+        }
+
+        function submitTest() {
+            if (!testActive) return; // Prevent empty submits
+
+            clearInterval(timerInterval);
+            testActive = false;
+            typedEl.disabled = true;
+
+            let endTime = Date.now() / 1000;
+            let original = originalEl.innerText;
+            let typed = typedEl.value;
+
+            // Simple visual loading state
+            document.getElementById("submit-btn").innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Analyzing...';
+
+            fetch("/submit", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    original: original,
+                    typed: typed,
+                    start: startTime,
+                    end: endTime
+                })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    document.getElementById("submit-btn").innerHTML = '<i class="fa-solid fa-check"></i> Submit Early';
+
+                    document.getElementById("res-speed").innerText = data.speed;
+                    document.getElementById("res-errors").innerText = data.errors;
+                    document.getElementById("res-accuracy").innerText = data.accuracy;
+                    document.getElementById('result-container').classList.remove('hidden');
+
+                    // After saving result, fetch updated stats
+                    fetchStats();
+                })
+                .catch(err => {
+                    console.error(err);
+                    document.getElementById("submit-btn").innerHTML = '<i class="fa-solid fa-check"></i> Submit Early';
+                });
+        }
+
+        // Dashboard Stats
+        let speedChartInstance = null;
+
+        function fetchStats() {
+            fetch("/api/stats")
+                .then(res => res.json())
+                .then(data => {
+                    updateLeaderboard(data.leaderboard);
+                    updateChart(data.history);
+                });
+        }
+
+        function updateLeaderboard(entries) {
+            const tbody = document.querySelector("#leaderboard-table tbody");
+            tbody.innerHTML = "";
+            if (entries.length === 0) {
+                tbody.innerHTML = "<tr><td colspan='5' style='text-align:center;'>No tests taken yet.</td></tr>";
+                return;
+            }
+
+            entries.forEach((row, index) => {
+                const tr = document.createElement("tr");
+                const date = new Date(row.timestamp + "Z").toLocaleString(); // UTC to local roughly
+                tr.innerHTML = `
+                    <td>${index + 1}</td>
+                    <td><strong>${row.speed.toFixed(1)}</strong></td>
+                    <td class="error-color">${row.errors}</td>
+                    <td class="success-color">${row.accuracy}%</td>
+                    <td class="small-text">${date}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function updateChart(historyEntries) {
+            // For chart, we probably want oldest to newest from history.
+            // Database query returns DESC (newest first). Let's reverse it.
+            const chronological = [...historyEntries].reverse();
+
+            const labels = chronological.map(row => {
+                let d = new Date(row.timestamp + "Z");
+                return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            });
+            const speeds = chronological.map(row => row.speed);
+
+            const ctx = document.getElementById('speedChart').getContext('2d');
+
+            if (speedChartInstance) {
+                speedChartInstance.destroy();
+            }
+
+            const isDark = document.body.classList.contains('dark-mode');
+            const gridColor = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
+            const textColor = isDark ? '#aaaaaa' : '#555555';
+
+            speedChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Speed (WPM)',
+                        data: speeds,
+                        borderColor: '#8B5CF6',
+                        backgroundColor: 'rgba(139, 92, 246, 0.2)',
+                        borderWidth: 2,
+                        tension: 0.4,
+                        fill: true,
+                        pointBackgroundColor: '#8B5CF6',
+                        pointRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: gridColor },
+                            ticks: { color: textColor }
+                        },
+                        x: {
+                            grid: { color: gridColor },
+                            ticks: { color: textColor }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+
+        // Initial Data load
+        fetchStats();
+
+    </script>
+</body>
+
+</html>
